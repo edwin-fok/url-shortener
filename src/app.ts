@@ -84,4 +84,15 @@ app.get('/links/:code/stats', async (c) => {
   return c.json({ url: result[0].url, clicks: result[0].clicks, createdAt: result[0].createdAt })
 })
 
+app.delete('/links/:code', async (c) => {
+  const code = c.req.param('code')
+  const deleted = await db.delete(links).where(eq(links.code, code)).returning({ id: links.id })
+
+  if (deleted.length === 0) {
+    return c.json({ error: 'Link not found' }, 404)
+  }
+
+  return c.body(null, 204)
+})
+
 export default app
