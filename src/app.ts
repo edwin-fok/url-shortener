@@ -1,9 +1,59 @@
 import { Hono } from 'hono'
+import { randomString } from './code.js'
+import { db } from './db/index.js'
+import { links } from './db/schema.js'
 
 const app = new Hono()
 
 app.get('/', (c) => {
   return c.text('Hello Hono!')
+})
+
+function isValidUrl(text: string): boolean {
+  try {
+    const parsed = new URL(text)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+app.post('/links', async (c) => {
+  let body: { url?: unknown } | null
+  try {
+    body = await c.req.json<{ url?: unknown }>()
+  } catch {
+    return c.json({ error: 'not valid JSON' }, 400)
+  }
+  const url = body?.url
+
+  if (typeof url !== 'string') {
+    return c.json({ error: 'url is required' }, 400)
+  }
+
+  if (!isValidUrl(url)) {
+    return c.json({ error: 'Invalid URL' }, 400)
+  }
+
+  let code = randomString()
+  let rows = await db.insert(links).values({ url, code }).onConflictDoNothing().returning()
+
+  if (rows.length === 0) {
+    for (let i = 0; i < 5; i++) {
+      code = randomString()
+      rows = await db.insert(links).values({ url, code }).onConflictDoNothing().returning()
+      if (rows.length != 0) {
+        break
+      }
+    }
+    if (rows.length === 0) {
+      return c.json({ error: 'Cannot obtain unique URL.' }, 500)
+    }
+  }
+
+  const saved = rows[0]
+  const newUrl = new URL(c.req.url).origin + '/' + saved.code
+  return c.json({ code: saved.code, shortUrl: newUrl }, 201)
 })
 
 export default app
