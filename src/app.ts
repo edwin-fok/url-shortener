@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { randomString } from './code.js'
 import { db } from './db/index.js'
 import { links } from './db/schema.js'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 
 const app = new Hono()
 
@@ -59,7 +59,7 @@ app.post('/links', async (c) => {
 
 app.get('/:code', async (c) => {
   const code = c.req.param('code')
-  const rows = await db.select().from(links).where(eq(links.code, code)).limit(1)
+  const rows = await db.update(links).set({ clicks: sql`${links.clicks} + 1` }).where(eq(links.code, code)).returning({ url: links.url })
 
   if (rows.length === 0) {
     return c.json({ error: 'Link not found' }, 404)
