@@ -69,4 +69,19 @@ app.get('/:code', async (c) => {
   return c.redirect(row.url)
 })
 
+app.get('/links/:code/stats', async (c) => {
+  const code = c.req.param('code')
+  const result = await db.select({
+    url: links.url,
+    clicks: links.clicks,
+    createdAt: links.createdAt
+  }).from(links).where(eq(links.code, code)).limit(1);
+
+  if (result.length === 0) {
+    return c.json({ error: 'Link not found' }, 404)
+  }
+
+  return c.json({ url: result[0].url, clicks: result[0].clicks, createdAt: result[0].createdAt })
+})
+
 export default app
