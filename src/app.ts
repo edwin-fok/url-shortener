@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { randomString } from './code.js'
 import { db } from './db/index.js'
 import { links } from './db/schema.js'
+import { eq } from 'drizzle-orm'
 
 const app = new Hono()
 
@@ -54,6 +55,18 @@ app.post('/links', async (c) => {
   const saved = rows[0]
   const newUrl = new URL(c.req.url).origin + '/' + saved.code
   return c.json({ code: saved.code, shortUrl: newUrl }, 201)
+})
+
+app.get('/:code', async (c) => {
+  const code = c.req.param('code')
+  const rows = await db.select().from(links).where(eq(links.code, code)).limit(1)
+
+  if (rows.length === 0) {
+    return c.json({ error: 'Link not found' }, 404)
+  }
+
+  const row = rows[0]
+  return c.redirect(row.url)
 })
 
 export default app
