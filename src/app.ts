@@ -100,4 +100,13 @@ app.delete('/links/:code', async (c) => {
   return c.body(null, 204)
 })
 
+app.notFound((c) => {
+  return c.json({ error: 'Route not found' }, 404)
+})
+
+app.onError((err, c) => {
+  console.error(err)
+  return c.json({ error: 'Internal server error' }, 500)
+})
+
 export default app
