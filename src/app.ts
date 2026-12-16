@@ -24,16 +24,21 @@ app.post('/links', async (c) => {
   try {
     body = await c.req.json<{ url?: unknown }>()
   } catch {
-    return c.json({ error: 'not valid JSON' }, 400)
+    return c.json({ error: 'Request body must be valid JSON' }, 400)
   }
-  const url = body?.url
 
-  if (typeof url !== 'string') {
-    return c.json({ error: 'url is required' }, 400)
+  if (typeof body?.url !== 'string') {
+    return c.json({ error: 'A url is required' }, 400)
+  }
+
+  const url = body?.url.trim()
+
+  if (url.length > 2048) {
+    return c.json({ error: 'URL must not exceed 2048 characters' }, 400)
   }
 
   if (!isValidUrl(url)) {
-    return c.json({ error: 'Invalid URL' }, 400)
+    return c.json({ error: 'URL must be a valid http or https link' }, 400)
   }
 
   let code = randomString()
@@ -48,7 +53,7 @@ app.post('/links', async (c) => {
       }
     }
     if (rows.length === 0) {
-      return c.json({ error: 'Cannot obtain unique URL.' }, 500)
+      return c.json({ error: 'Could not generate a short code, please try again' }, 500)
     }
   }
 
