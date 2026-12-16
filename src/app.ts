@@ -19,6 +19,14 @@ function isValidUrl(text: string): boolean {
   }
 }
 
+function isValidCode(code: string): boolean {
+  if (!/^[a-zA-Z0-9]{7}$/.test(code)) {
+    return false
+  }
+
+  return true
+}
+
 app.post('/links', async (c) => {
   let body: { url?: unknown } | null
   try {
@@ -64,6 +72,10 @@ app.post('/links', async (c) => {
 
 app.get('/:code', async (c) => {
   const code = c.req.param('code')
+  if (!isValidCode(code)) {
+    return c.json({ error: 'Link not found' }, 404)
+  }
+
   const rows = await db.update(links).set({ clicks: sql`${links.clicks} + 1` }).where(eq(links.code, code)).returning({ url: links.url })
 
   if (rows.length === 0) {
@@ -76,6 +88,10 @@ app.get('/:code', async (c) => {
 
 app.get('/links/:code/stats', async (c) => {
   const code = c.req.param('code')
+  if (!isValidCode(code)) {
+    return c.json({ error: 'Link not found' }, 404)
+  }
+
   const result = await db.select({
     url: links.url,
     clicks: links.clicks,
@@ -91,6 +107,10 @@ app.get('/links/:code/stats', async (c) => {
 
 app.delete('/links/:code', async (c) => {
   const code = c.req.param('code')
+  if (!isValidCode(code)) {
+    return c.json({ error: 'Link not found' }, 404)
+  }
+
   const deleted = await db.delete(links).where(eq(links.code, code)).returning({ id: links.id })
 
   if (deleted.length === 0) {
