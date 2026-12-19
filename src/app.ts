@@ -3,6 +3,7 @@ import { randomString } from './code.js'
 import { db } from './db/index.js'
 import { links } from './db/schema.js'
 import { eq, sql } from 'drizzle-orm'
+import { rateLimit } from './rate-limit.js'
 
 const app = new Hono()
 
@@ -27,7 +28,7 @@ function isValidCode(code: string): boolean {
   return true
 }
 
-app.post('/links', async (c) => {
+app.post('/links', rateLimit({ windowMs: 60000, limit: 10 }), async (c) => {
   let body: { url?: unknown } | null
   try {
     body = await c.req.json<{ url?: unknown }>()
