@@ -7,10 +7,16 @@ import { rateLimit } from './rate-limit.js'
 
 const app = new Hono()
 
+// Limits come from env vars so tests can raise them. 
+// Defaults to 10 requests per minute.
+const max = Number(process.env.RATE_LIMIT_MAX ?? 10)
+const windowMs = Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60000)
+
 app.get('/', (c) => {
   return c.text('Hello Hono!')
 })
 
+// Determines whether the link starts with http or https
 function isValidUrl(text: string): boolean {
   try {
     const parsed = new URL(text)
@@ -20,15 +26,12 @@ function isValidUrl(text: string): boolean {
   }
 }
 
+// Determines whether the code is exactly 7 letters or digits
 function isValidCode(code: string): boolean {
-  if (!/^[a-zA-Z0-9]{7}$/.test(code)) {
-    return false
-  }
-
-  return true
+  return /^[a-zA-Z0-9]{7}$/.test(code)
 }
 
-app.post('/links', rateLimit({ windowMs: 60000, limit: 10 }), async (c) => {
+app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
   let body: { url?: unknown } | null
   try {
     body = await c.req.json<{ url?: unknown }>()
@@ -51,12 +54,20 @@ app.post('/links', rateLimit({ windowMs: 60000, limit: 10 }), async (c) => {
   }
 
   let code = randomString()
-  let rows = await db.insert(links).values({ url, code }).onConflictDoNothing().returning()
+  let rows = await db
+    .insert(links)
+    .values({ url, code })
+    .onConflictDoNothing()
+    .returning()
 
   if (rows.length === 0) {
     for (let i = 0; i < 5; i++) {
       code = randomString()
-      rows = await db.insert(links).values({ url, code }).onConflictDoNothing().returning()
+      rows = await db
+        .insert(links)
+        .values({ url, code })
+        .onConflictDoNothing()
+        .returning()
       if (rows.length != 0) {
         break
       }
@@ -67,7 +78,10 @@ app.post('/links', rateLimit({ windowMs: 60000, limit: 10 }), async (c) => {
   }
 
   const saved = rows[0]
+
+  // Build the short link from the request's own address
   const newUrl = new URL(c.req.url).origin + '/' + saved.code
+
   return c.json({ code: saved.code, shortUrl: newUrl }, 201)
 })
 
@@ -77,7 +91,11 @@ app.get('/:code', async (c) => {
     return c.json({ error: 'Link not found' }, 404)
   }
 
-  const rows = await db.update(links).set({ clicks: sql`${links.clicks} + 1` }).where(eq(links.code, code)).returning({ url: links.url })
+  const rows = await db
+    .update(links)
+    .set({ clicks: sql`${links.clicks} + 1` })
+    .where(eq(links.code, code))
+    .returning({ url: links.url })
 
   if (rows.length === 0) {
     return c.json({ error: 'Link not found' }, 404)
@@ -93,11 +111,15 @@ app.get('/links/:code/stats', async (c) => {
     return c.json({ error: 'Link not found' }, 404)
   }
 
-  const result = await db.select({
-    url: links.url,
-    clicks: links.clicks,
-    createdAt: links.createdAt
-  }).from(links).where(eq(links.code, code)).limit(1);
+  const result = await db
+    .select({
+      url: links.url,
+      clicks: links.clicks,
+      createdAt: links.createdAt
+    })
+    .from(links)
+    .where(eq(links.code, code))
+    .limit(1);
 
   if (result.length === 0) {
     return c.json({ error: 'Link not found' }, 404)
@@ -121,6 +143,7 @@ app.delete('/links/:code', async (c) => {
   return c.body(null, 204)
 })
 
+// Catch-all handlers keep every error in the JSON format.
 app.notFound((c) => {
   return c.json({ error: 'Route not found' }, 404)
 })
