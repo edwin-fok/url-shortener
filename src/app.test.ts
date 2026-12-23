@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from 'vitest'
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import app from './app.js'
 import { db } from './db/index.js'
 import { links } from './db/schema.js'
@@ -179,5 +179,35 @@ describe('DELETE /links/:code', () => {
         const body = await res.json()
         expect(res.status).toBe(404)
         expect(body.error).toBe('Link not found')
+    })
+})
+
+describe('fallbacks', () => {
+    afterEach(() => {
+        // undo the spies after every test
+        vi.restoreAllMocks()
+    })
+
+    test('wrong method on a real path returns 404', async () => {
+        const res = await request('/links', { method: 'PUT' })
+        const body = await res.json()
+        expect(res.status).toBe(404)
+        expect(body.error).toBe('Route not found')
+    })
+
+    test('unexpected errors return a generic 500', async () => {
+        // Silence the expected log, and make the database call fail.
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        vi.spyOn(db, 'select').mockImplementation(() => {
+            throw new Error('secret database detail')
+        })
+
+        // A well-formed code, so the route reaches the database call.
+        const res = await request('/links/aaaaaaa/stats')
+        const body = await res.json()
+
+        expect(res.status).toBe(500)
+        expect(body.error).toBe('Internal server error')
+        expect(JSON.stringify(body)).not.toContain('secret')
     })
 })
