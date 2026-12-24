@@ -13,7 +13,7 @@ const max = Number(process.env.RATE_LIMIT_MAX ?? 10)
 const windowMs = Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60000)
 
 app.get('/', (c) => {
-  return c.text('Hello Hono!')
+  return c.json({ status: 'ok' })
 })
 
 // Determines whether the link starts with http or https
