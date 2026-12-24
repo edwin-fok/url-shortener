@@ -1,8 +1,119 @@
-```
-npm install
-npm run dev
+# URL Shortener API
+
+This is a REST API that turns long links into short codes. Visiting a short link redirects to the original address and counts the click.
+
+Built with TypeScript, Node.js, Hono, PostgreSQL and Drizzle ORM, and tested with Vitest.
+
+## How It Works
+
+1. You send a long URL to the API.
+2. It checks the link is valid, generates a random 7-character code, and saves both in PostgreSQL.
+3. Anyone who visits `/<code>` is redirected to the original URL. The click count is incremented upon each visit.
+
+Codes use letters and digits, and each code is unique. If a new code collides with an existing one, the API retries with a fresh code.
+
+## Getting Started
+
+Node.js and PostgreSQL must be installed.
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Create the databases, one for development and one for tests:
+   ```bash
+   createdb url_shortener
+   createdb url_shortener_test
+   ```
+3. Copy `.env.example` to `.env`, then fill in both connection strings.
+4. Create the tables in each database:
+   ```bash
+   npx drizzle-kit push
+   DATABASE_URL="postgres://USER@localhost:5432/url_shortener_test" npx drizzle-kit push
+   ```
+5. Start the server at `http://localhost:3000`:
+   ```bash
+   npm run dev
+   ```
+
+## Running Tests
+
+```bash
+npm test
 ```
 
+The tests use the separate test database and clear it between tests. The tests never touch development data.
+
+## API
+
+| Method | Path | Purpose | Success Code |
+|--------|------|--------------|---------|
+| `POST` | `/links` | Creates a short link | `201` |
+| `GET` | `/:code` | Redirects and counts a click | `302` |
+| `GET` | `/links/:code/stats` | Returns the link's URL, clicks and creation date | `200` |
+| `DELETE` | `/links/:code` | Deletes the link | `204` |
+
+All errors use the same JSON shape: `{ "error": "message" }`.
+
+### Create a link
+
+```bash
+curl -X POST http://localhost:3000/links \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com"}'
 ```
-open http://localhost:3000
+
+```json
+{ "code": "aB3xK9q", "shortUrl": "http://localhost:3000/aB3xK9q" }
 ```
+
+The URL is trimmed, must start with `http://` or `https://`, and can be up to 2048 characters. Any link that violates these conditions returns `400`.
+
+### Follow a link
+
+```bash
+curl -i http://localhost:3000/aB3xK9q
+```
+
+The response is `302` with a `Location: https://example.com` header. An unknown code returns `404`.
+
+### Get stats
+
+```bash
+curl http://localhost:3000/links/aB3xK9q/stats
+```
+
+```json
+{ "url": "https://example.com", "clicks": 2, "createdAt": "2026-12-26T01:23:45.678Z" }
+```
+
+### Delete a link
+
+```bash
+curl -i -X DELETE http://localhost:3000/links/aB3xK9q
+```
+
+Returns `204` with no body. Deleting the same code again returns `404`.
+
+### Rate limiting
+
+`POST /links` allows 10 requests per minute for each IP address. Extra requests return a `429` and a `Retry-After` header that gives the remaining wait time in seconds.
+
+## Configuration
+
+Set these in `.env`.
+
+| Variable | Purpose | Default |
+|----------|---------|---------|
+| `DATABASE_URL` | Development database | Required |
+| `DATABASE_URL_TEST` | Test database | Required for tests |
+| `RATE_LIMIT_MAX` | Requests allowed per window | `10` |
+| `RATE_LIMIT_WINDOW_MS` | Window length in milliseconds | `60000` |
+
+## Limitations
+
+- Currently there are no accounts, so anyone who knows a code can delete that specific link.
+- The rate limiter keeps its counts in memory. They reset when the server restarts and are not shared between servers.
+- Behind a reverse proxy, every visitor can appear to share one IP address, and so share one limit.
+- Links never expire.
+- Submitting the same URL twice creates two separate links.
