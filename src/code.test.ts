@@ -1,9 +1,10 @@
 import { describe, test, expect } from 'vitest'
 import { randomString } from './code.js'
+import { CODE_LENGTH } from './code.js'
 
 describe('randomString', () => {
     test('returns 7 characters by default', () => {
-        expect(randomString()).toHaveLength(7)
+        expect(randomString()).toHaveLength(CODE_LENGTH)
     })
 
     test('honours a custom length', () => {
