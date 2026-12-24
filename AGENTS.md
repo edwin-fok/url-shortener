@@ -18,3 +18,13 @@ The app is not at the default path, so pass `src/app.ts` to every command: `npx 
 ## Docs
 
 Fetch https://hono.dev/llms.txt to find the page, then fetch it with the `Accept: text/markdown` header, for example `curl -H "Accept: text/markdown" https://hono.dev/docs/guides/best-practices`.
+
+## Tests
+
+- `npm test` runs the Vitest suite. It uses the separate test database (`DATABASE_URL_TEST`), never the development one.
+- Tests that use the database live in `src/app.test.ts`. They share one database, so keep them in a single file.
+
+## Database
+
+- The schema is in `src/db/schema.ts`. Apply changes with `npx drizzle-kit push`.
+- Settings live in `.env`. See `.env.example`, and never commit `.env`.
