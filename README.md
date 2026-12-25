@@ -97,7 +97,7 @@ curl http://localhost:3000/links/ab3xk9q/stats
 ```
 
 ```json
-{ "url": "[https://example.com](https://example.com)", "clicks": 2, "createdAt": "2026-12-26T01:23:45.678Z", "expiresAt": null }
+{ "url": "https://example.com", "clicks": 2, "createdAt": "2026-12-26T01:23:45.678Z", "expiresAt": null }
 ```
 
 ### Delete a link
