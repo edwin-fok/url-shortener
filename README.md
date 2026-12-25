@@ -6,7 +6,7 @@ Built with TypeScript, Node.js, Hono, PostgreSQL and Drizzle ORM, and tested wit
 
 ## How It Works
 
-1. You send a long URL and an optional custom `alias` to the API.
+1. You send a long URL, an optionally a custom `alias` and `expiresAt` timestamp to the API.
 2. It checks the inputs are valid, uses your custom alias or generates a random 7-character code, and saves the link in PostgreSQL.
 3. Anyone who visits `/<code>` is redirected to the original URL. The click count is incremented upon each visit.
 
@@ -50,7 +50,7 @@ The tests use the separate test database and clear it between tests. The tests n
 |--------|------|--------------|---------|
 | `POST` | `/links` | Creates a short link | `201` |
 | `GET` | `/:code` | Redirects and counts a click | `302` |
-| `GET` | `/links/:code/stats` | Returns the link's URL, clicks and creation date | `200` |
+| `GET` | `/links/:code/stats` | Returns the link's URL, clicks, creation date, and expiration date | `200` |
 | `DELETE` | `/links/:code` | Deletes the link | `204` |
 
 All errors use the same JSON shape: `{ "error": "message" }`.
@@ -64,21 +64,20 @@ curl -X POST http://localhost:3000/links \
 ```
 
 ```json
-{ "code": "ab3xk9q", "shortUrl": "http://localhost:3000/ab3xk9q" }
+{ "code": "ab3xk9q", "shortUrl": "http://localhost:3000/ab3xk9q", "expiresAt": null }
 ```
 
-You can also pass an optional `alias`:
+You can also pass an optional `alias` and `expiresAt` ISO-8601 timestamp:
 ```bash
 curl -X POST http://localhost:3000/links \
   -H "Content-Type: application/json" \
-  -d '{"url":"[https://example.com](https://example.com)","alias":"my-brand"}'
-  ```
-  ```json
-  { "code": "my-brand", "shortUrl": "http://localhost:3000/my-brand" }
-  ```
+  -d '{"url":"[https://example.com](https://example.com)","alias":"my-brand","expiresAt":"2026-12-31T23:59:59.000Z"}'```
+```json
+  { "code": "my-brand", "shortUrl": "http://localhost:3000/my-brand", "expiresAt": "2026-12-31T23:59:59.000Z" }```
 
 The URL is trimmed, must start with `http://` or `https://`, and can be up to 2048 characters. Any link that violates these conditions returns `400`.
-The alias must contain 3-30 letters, digits, or hyphens. It must not start or end with a hyphen or used reserved words such as `links`. If the alias is invalid, a `400` error is returned. A `409` error is returned if the alias is already taken.
+
+The alias must contain 3-30 letters, digits, or hyphens. It must not start or end with a hyphen or used reserved words such as `links`. If the alias is invalid, a `400` error is returned. A `409` error is returned if the alias is already taken. If provided, `expiresAt` must be a valid future ISO timestamp string or else a `400` error is returned.
 
 ### Follow a link
 
@@ -86,7 +85,7 @@ The alias must contain 3-30 letters, digits, or hyphens. It must not start or en
 curl -i http://localhost:3000/ab3xk9q
 ```
 
-The response is `302` with a `Location: https://example.com` header. Code look-ups are not case sensitive. An unknown code returns `404`.
+The response is `302` with a `Location: https://example.com` header. Code look-ups are not case sensitive. An unknown code returns `404` and an expired link returns `410` without incrementing the click count. Expired links remain stored to preserve stats history, and alias reservation. The link will only be removed when it is deleted via DELETE /links/:code.
 
 ### Get stats
 
@@ -95,7 +94,7 @@ curl http://localhost:3000/links/ab3xk9q/stats
 ```
 
 ```json
-{ "url": "https://example.com", "clicks": 2, "createdAt": "2026-12-26T01:23:45.678Z" }
+{ "url": "[https://example.com](https://example.com)", "clicks": 2, "createdAt": "2026-12-26T01:23:45.678Z", "expiresAt": null }
 ```
 
 ### Delete a link
@@ -126,5 +125,4 @@ Set these in `.env`.
 - Currently there are no accounts, so anyone who knows a code can delete that specific link.
 - The rate limiter keeps its counts in memory. They reset when the server restarts and are not shared between servers.
 - Behind a reverse proxy, every visitor can appear to share one IP address, and so share one limit.
-- Links never expire.
 - Submitting the same URL twice creates two separate links.
