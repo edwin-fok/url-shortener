@@ -71,7 +71,7 @@ You can also pass an optional `alias` and `expiresAt` ISO-8601 timestamp:
 ```bash
 curl -X POST http://localhost:3000/links \
   -H "Content-Type: application/json" \
-  -d '{"url":"[https://example.com](https://example.com)","alias":"my-brand","expiresAt":"2026-12-31T23:59:59.000Z"}'
+  -d '{"url":"https://example.com","alias":"my-brand","expiresAt":"2026-12-31T23:59:59.000Z"}'
 ```
   
 ```json
