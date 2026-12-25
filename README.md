@@ -6,11 +6,11 @@ Built with TypeScript, Node.js, Hono, PostgreSQL and Drizzle ORM, and tested wit
 
 ## How It Works
 
-1. You send a long URL to the API.
-2. It checks the link is valid, generates a random 7-character code, and saves both in PostgreSQL.
+1. You send a long URL and an optional custom `alias` to the API.
+2. It checks the inputs are valid, uses your custom alias or generates a random 7-character code, and saves the link in PostgreSQL.
 3. Anyone who visits `/<code>` is redirected to the original URL. The click count is incremented upon each visit.
 
-Codes use letters and digits, and each code is unique. If a new code collides with an existing one, the API retries with a fresh code.
+Random codes use lowercase letters and digits (`a-z`, `0-9`), and each code is unique. If a random code collides with an existing one, the API retries with a fresh code.
 
 ## Getting Started
 
@@ -64,23 +64,34 @@ curl -X POST http://localhost:3000/links \
 ```
 
 ```json
-{ "code": "aB3xK9q", "shortUrl": "http://localhost:3000/aB3xK9q" }
+{ "code": "ab3xk9q", "shortUrl": "http://localhost:3000/ab3xk9q" }
 ```
 
+You can also pass an optional `alias`:
+```bash
+curl -X POST http://localhost:3000/links \
+  -H "Content-Type: application/json" \
+  -d '{"url":"[https://example.com](https://example.com)","alias":"my-brand"}'
+  ```
+  ```json
+  { "code": "my-brand", "shortUrl": "http://localhost:3000/my-brand" }
+  ```
+
 The URL is trimmed, must start with `http://` or `https://`, and can be up to 2048 characters. Any link that violates these conditions returns `400`.
+The alias must contain 3-30 letters, digits, or hyphens. It must not start or end with a hyphen or used reserved words such as `links`. If the alias is invalid, a `400` error is returned. A `409` error is returned if the alias is already taken.
 
 ### Follow a link
 
 ```bash
-curl -i http://localhost:3000/aB3xK9q
+curl -i http://localhost:3000/ab3xk9q
 ```
 
-The response is `302` with a `Location: https://example.com` header. An unknown code returns `404`.
+The response is `302` with a `Location: https://example.com` header. Code look-ups are not case sensitive. An unknown code returns `404`.
 
 ### Get stats
 
 ```bash
-curl http://localhost:3000/links/aB3xK9q/stats
+curl http://localhost:3000/links/ab3xk9q/stats
 ```
 
 ```json
@@ -90,7 +101,7 @@ curl http://localhost:3000/links/aB3xK9q/stats
 ### Delete a link
 
 ```bash
-curl -i -X DELETE http://localhost:3000/links/aB3xK9q
+curl -i -X DELETE http://localhost:3000/links/ab3xk9q
 ```
 
 Returns `204` with no body. Deleting the same code again returns `404`.
