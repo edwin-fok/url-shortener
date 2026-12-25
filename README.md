@@ -71,9 +71,12 @@ You can also pass an optional `alias` and `expiresAt` ISO-8601 timestamp:
 ```bash
 curl -X POST http://localhost:3000/links \
   -H "Content-Type: application/json" \
-  -d '{"url":"[https://example.com](https://example.com)","alias":"my-brand","expiresAt":"2026-12-31T23:59:59.000Z"}'```
+  -d '{"url":"[https://example.com](https://example.com)","alias":"my-brand","expiresAt":"2026-12-31T23:59:59.000Z"}'
+```
+  
 ```json
-  { "code": "my-brand", "shortUrl": "http://localhost:3000/my-brand", "expiresAt": "2026-12-31T23:59:59.000Z" }```
+  { "code": "my-brand", "shortUrl": "http://localhost:3000/my-brand", "expiresAt": "2026-12-31T23:59:59.000Z" }
+  ```
 
 The URL is trimmed, must start with `http://` or `https://`, and can be up to 2048 characters. Any link that violates these conditions returns `400`.
 
