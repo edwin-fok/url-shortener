@@ -111,6 +111,10 @@ describe('POST /links validation', () => {
         { name: 'alias with spaces', payload: { url: 'https://example.com', alias: 'my brand' }, error: 'Your chosen alias is reserved or invalid' },
         { name: 'alias is a number', payload: { url: 'https://example.com', alias: 123 }, error: 'A valid alias is required' },
         { name: 'alias is null', payload: { url: 'https://example.com', alias: null }, error: 'A valid alias is required' },
+        { name: 'expiresAt is a number', payload: { url: 'https://example.com', expiresAt: 123456 }, error: 'A valid timestamp is required for expiresAt' },
+        { name: 'expiresAt is null', payload: { url: 'https://example.com', expiresAt: null }, error: 'A valid timestamp is required for expiresAt' },
+        { name: 'expiresAt is an unparseable date', payload: { url: 'https://example.com', expiresAt: 'not-a-date' }, error: 'A valid timestamp is required for expiresAt' },
+        { name: 'expiresAt is in the past', payload: { url: 'https://example.com', expiresAt: '2020-01-01T00:00:00.000Z' }, error: 'A valid timestamp is required for expiresAt' },
     ])('rejects $name', async ({ payload, error }) => {
         const res = await postLink(payload)
         const body = await res.json()
@@ -224,6 +228,122 @@ describe('DELETE /links/:code', () => {
         const body = await res.json()
         expect(res.status).toBe(404)
         expect(body.error).toBe('Link not found')
+    })
+})
+
+describe('Link expiration with fake timers', () => {
+    const startTime = new Date('2026-12-25T12:00:00.000Z')
+    beforeEach(async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(startTime)
+    })
+
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    test('redirects before expiry and returns 410 without counting clicks after expiry', async () => {
+        // Create a link that expires 10 seconds from startTime
+        const expiresAt = new Date(startTime.getTime() + 10_000).toISOString()
+        const res = await postLink({
+            url: 'https://example.com',
+            alias: 'flash-sale', expiresAt
+        })
+
+        expect(res.status).toBe(201)
+
+        // Access the link when it is still active
+        const activeRes = await request('/flash-sale')
+        expect(activeRes.status).toBe(302)
+        expect(activeRes.headers.get('Location')).toBe('https://example.com')
+
+        // Access the link when it is after the expiry time
+        vi.advanceTimersByTime(11_000)
+        const expiredRes = await request('/flash-sale')
+        expect(expiredRes.status).toBe(410)
+        expect(await expiredRes.json()).toEqual({ error: 'Link has expired' })
+
+        // Confirm clicks was not incremented
+        const statsRes = await request('/links/flash-sale/stats')
+        expect(statsRes.status).toBe(200)
+        const stats = await statsRes.json()
+        expect(stats.clicks).toBe(1)
+        expect(stats.expiresAt).toBe(expiresAt)
+    })
+
+    test('reject expiry at exactly current time', async () => {
+        const expiresAt = new Date(startTime.getTime()).toISOString()
+        const res = await postLink({
+            url: 'https://example.com',
+            alias: 'current-time', expiresAt
+        })
+        const body = await res.json()
+        expect(res.status).toBe(400)
+        expect(body.error).toBe('A valid timestamp is required for expiresAt')
+    })
+
+    test('non-expiring link remains active after 30 days', async () => {
+        const createRes = await postLink({
+            url: 'https://example.com',
+            alias: 'permanent'
+        })
+        const created = await createRes.json()
+        expect(createRes.status).toBe(201)
+        expect(created.expiresAt).toBeNull()
+
+        const statsRes = await request('/links/permanent/stats')
+        const stats = await statsRes.json()
+        expect(statsRes.status).toBe(200)
+        expect(stats.expiresAt).toBeNull()
+
+        vi.advanceTimersByTime(30 * 24 * 60 * 60 * 1000)
+        const redirectRes = await request('/permanent')
+        expect(redirectRes.status).toBe(302)
+        expect(redirectRes.headers.get('Location')).toBe('https://example.com')
+    })
+
+    test('expired link remains stored and reserves its alias', async () => {
+        const expiresAt = new Date(startTime.getTime() + 10_000).toISOString()
+        const createRes = await postLink({
+            url: 'https://example.com',
+            alias: 'retained-alias', expiresAt
+        })
+        expect(createRes.status).toBe(201)
+
+        vi.advanceTimersByTime(10_001)
+
+        const firstGet = await request('/retained-alias')
+        expect(firstGet.status).toBe(410)
+        expect(await firstGet.json()).toEqual({ error: 'Link has expired' })
+
+        const secondGet = await request('/retained-alias')
+        expect(secondGet.status).toBe(410)
+        expect(await secondGet.json()).toEqual({ error: 'Link has expired' })
+
+        const duplicateRes = await postLink({
+            url: 'https://example.com',
+            alias: 'retained-alias'
+        })
+        expect(duplicateRes.status).toBe(409)
+        expect(await duplicateRes.json()).toEqual({ error: 'Your chosen alias is already taken' })
+    })
+
+    test('deletes an expired link', async () => {
+        const expiresAt = new Date(startTime.getTime() + 10_000).toISOString()
+        const createRes = await postLink({
+            url: 'https://example.com',
+            alias: 'expired-link', expiresAt
+        })
+        expect(createRes.status).toBe(201)
+
+        vi.advanceTimersByTime(10_001)
+
+        const deleteRes = await request('/links/expired-link', { method: 'DELETE' })
+        expect(deleteRes.status).toBe(204)
+
+        const getRes = await request('/expired-link')
+        expect(getRes.status).toBe(404)
+        expect(await getRes.json()).toEqual({ error: 'Link not found' })
     })
 })
 
