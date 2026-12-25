@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { randomString } from './code.js'
 import { db } from './db/index.js'
 import { links } from './db/schema.js'
-import { eq, sql } from 'drizzle-orm'
+import { eq, sql, and, or, isNull, gt } from 'drizzle-orm'
 import { rateLimit } from './rate-limit.js'
 
 const app = new Hono()
@@ -43,9 +43,9 @@ function isValidAlias(alias: string): boolean {
 }
 
 app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
-  let body: { url?: unknown, alias?: unknown } | null
+  let body: { url?: unknown, alias?: unknown, expiresAt?: unknown } | null
   try {
-    body = await c.req.json<{ url?: unknown, alias?: unknown }>()
+    body = await c.req.json<{ url?: unknown, alias?: unknown, expiresAt?: unknown }>()
   } catch {
     return c.json({ error: 'Request body must be valid JSON' }, 400)
   }
@@ -55,6 +55,9 @@ app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
   }
 
   const url = body?.url.trim()
+  const rawAlias = body?.alias
+  const expiresAt = body?.expiresAt
+
   if (url.length > 2048) {
     return c.json({ error: 'URL must not exceed 2048 characters' }, 400)
   }
@@ -62,20 +65,32 @@ app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
     return c.json({ error: 'URL must be a valid http or https link' }, 400)
   }
 
-  const rawAlias = body?.alias
+
   if (rawAlias !== undefined && typeof rawAlias !== 'string') {
     return c.json({ error: 'A valid alias is required' }, 400)
   }
-
   const alias = rawAlias?.toLowerCase().trim()
   if (alias !== undefined && !isValidAlias(alias)) {
     return c.json({ error: "Your chosen alias is reserved or invalid" }, 400)
   }
 
+  let parsedExpiry: Date | null = null
+
+  if (expiresAt !== undefined) {
+    if (typeof expiresAt !== 'string') {
+      return c.json({ error: 'A valid timestamp is required for expiresAt' }, 400)
+    }
+    parsedExpiry = new Date(expiresAt)
+    if (Number.isNaN(parsedExpiry.getTime()) || parsedExpiry.getTime() <= Date.now()) {
+      return c.json({ error: 'A valid timestamp is required for expiresAt' }, 400)
+    }
+  }
+
+
   let code = alias ?? randomString()
   let rows = await db
     .insert(links)
-    .values({ url, code })
+    .values({ url, code, expiresAt: parsedExpiry })
     .onConflictDoNothing()
     .returning()
 
@@ -88,7 +103,7 @@ app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
       code = randomString()
       rows = await db
         .insert(links)
-        .values({ url, code })
+        .values({ url, code, expiresAt: parsedExpiry })
         .onConflictDoNothing()
         .returning()
       if (rows.length != 0) {
@@ -105,11 +120,12 @@ app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
   }
 
   const saved = rows[0]
+  const expiresAtDate = saved.expiresAt ? saved.expiresAt.toISOString() : null
 
   // Build the short link from the request's own address
   const newUrl = new URL(c.req.url).origin + '/' + saved.code
 
-  return c.json({ code: saved.code, shortUrl: newUrl }, 201)
+  return c.json({ code: saved.code, shortUrl: newUrl, expiresAt: expiresAtDate }, 201)
 })
 
 app.get('/:code', async (c) => {
@@ -117,15 +133,37 @@ app.get('/:code', async (c) => {
   if (!isValidAlias(code)) {
     return c.json({ error: 'Link not found' }, 404)
   }
+  const result = await db
+    .select({
+      expiresAt: links.expiresAt
+    })
+    .from(links)
+    .where(eq(links.code, code))
+    .limit(1);
+
+  if (result.length === 0) {
+    return c.json({ error: 'Link not found' }, 404)
+  }
+
+  if (result[0].expiresAt !== null && result[0].expiresAt.getTime() <= Date.now()) {
+    return c.json({ error: 'Link has expired' }, 410)
+  }
+
+  const now = new Date()
 
   const rows = await db
     .update(links)
     .set({ clicks: sql`${links.clicks} + 1` })
-    .where(eq(links.code, code))
+    .where(
+      and(
+        eq(links.code, code),
+        or(isNull(links.expiresAt), gt(links.expiresAt, now))
+      )
+    )
     .returning({ url: links.url })
 
   if (rows.length === 0) {
-    return c.json({ error: 'Link not found' }, 404)
+    return c.json({ error: 'Link has expired' }, 410)
   }
 
   const row = rows[0]
@@ -142,7 +180,8 @@ app.get('/links/:code/stats', async (c) => {
     .select({
       url: links.url,
       clicks: links.clicks,
-      createdAt: links.createdAt
+      createdAt: links.createdAt,
+      expiresAt: links.expiresAt
     })
     .from(links)
     .where(eq(links.code, code))
@@ -154,7 +193,7 @@ app.get('/links/:code/stats', async (c) => {
 
   return c.json({
     url: result[0].url, clicks: result[0].clicks,
-    createdAt: result[0].createdAt
+    createdAt: result[0].createdAt, expiresAt: result[0].expiresAt
   })
 })
 

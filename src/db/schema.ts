@@ -5,6 +5,7 @@ export const links = pgTable('links', {
     url: text().notNull(),
     code: text().unique().notNull(),
     clicks: integer().notNull().default(0),
-    createdAt: timestamp().notNull().defaultNow()
+    createdAt: timestamp().notNull().defaultNow(),
+    expiresAt: timestamp()
 });
 
