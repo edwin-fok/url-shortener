@@ -88,7 +88,7 @@ The alias must contain 3-30 letters, digits, or hyphens. It must not start or en
 curl -i http://localhost:3000/ab3xk9q
 ```
 
-The response is `302` with a `Location: https://example.com` header. Code look-ups are not case sensitive. An unknown code returns `404` and an expired link returns `410` without incrementing the click count. Expired links remain stored to preserve stats history, and alias reservation. The link will only be removed when it is deleted via DELETE /links/:code.
+The response is `302` with a `Location: https://example.com` header. Code look-ups are not case sensitive. An unknown code returns `404` and an expired link returns `410` without incrementing the click count. Expired links remain stored to preserve stats history, and alias reservation. The link will only be removed when it is deleted via `DELETE /links/:code`.
 
 ### Get stats
 
