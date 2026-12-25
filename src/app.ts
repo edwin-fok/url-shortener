@@ -12,6 +12,14 @@ const app = new Hono()
 const max = Number(process.env.RATE_LIMIT_MAX ?? 10)
 const windowMs = Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60000)
 
+const RESERVED_ALIASES = new Set([
+  'links', 'api', 'admin', 'stats', 'health', 'status',
+  'login', 'logout', 'signup', 'register', 'dashboard',
+  'docs', 'help', 'about', 'static', 'assets',
+])
+const MIN_ALIAS_LENGTH = 3
+const MAX_ALIAS_LENGTH = 30
+
 app.get('/', (c) => {
   return c.json({ status: 'ok' })
 })
@@ -26,15 +34,18 @@ function isValidUrl(text: string): boolean {
   }
 }
 
-// Determines whether the code is exactly 7 letters or digits
-function isValidCode(code: string): boolean {
-  return /^[a-zA-Z0-9]{7}$/.test(code)
+function isValidAlias(alias: string): boolean {
+  if (alias.length < MIN_ALIAS_LENGTH || alias.length > MAX_ALIAS_LENGTH ||
+    RESERVED_ALIASES.has(alias)) {
+    return false
+  }
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(alias)
 }
 
 app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
-  let body: { url?: unknown } | null
+  let body: { url?: unknown, alias?: unknown } | null
   try {
-    body = await c.req.json<{ url?: unknown }>()
+    body = await c.req.json<{ url?: unknown, alias?: unknown }>()
   } catch {
     return c.json({ error: 'Request body must be valid JSON' }, 400)
   }
@@ -44,16 +55,24 @@ app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
   }
 
   const url = body?.url.trim()
-
   if (url.length > 2048) {
     return c.json({ error: 'URL must not exceed 2048 characters' }, 400)
   }
-
   if (!isValidUrl(url)) {
     return c.json({ error: 'URL must be a valid http or https link' }, 400)
   }
 
-  let code = randomString()
+  const rawAlias = body?.alias
+  if (rawAlias !== undefined && typeof rawAlias !== 'string') {
+    return c.json({ error: 'A valid alias is required' }, 400)
+  }
+
+  const alias = rawAlias?.toLowerCase().trim()
+  if (alias !== undefined && !isValidAlias(alias)) {
+    return c.json({ error: "Your chosen alias is reserved or invalid" }, 400)
+  }
+
+  let code = alias ?? randomString()
   let rows = await db
     .insert(links)
     .values({ url, code })
@@ -61,6 +80,10 @@ app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
     .returning()
 
   if (rows.length === 0) {
+    if (alias !== undefined) {
+      return c.json({ error: "Your chosen alias is already taken" }, 409)
+    }
+
     for (let i = 0; i < 5; i++) {
       code = randomString()
       rows = await db
@@ -72,8 +95,12 @@ app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
         break
       }
     }
+
     if (rows.length === 0) {
-      return c.json({ error: 'Could not generate a short code, please try again' }, 500)
+      return c.json({
+        error:
+          'Could not generate a short code, please try again'
+      }, 500)
     }
   }
 
@@ -86,8 +113,8 @@ app.post('/links', rateLimit({ windowMs, limit: max }), async (c) => {
 })
 
 app.get('/:code', async (c) => {
-  const code = c.req.param('code')
-  if (!isValidCode(code)) {
+  const code = c.req.param('code').toLowerCase()
+  if (!isValidAlias(code)) {
     return c.json({ error: 'Link not found' }, 404)
   }
 
@@ -106,8 +133,8 @@ app.get('/:code', async (c) => {
 })
 
 app.get('/links/:code/stats', async (c) => {
-  const code = c.req.param('code')
-  if (!isValidCode(code)) {
+  const code = c.req.param('code').toLowerCase()
+  if (!isValidAlias(code)) {
     return c.json({ error: 'Link not found' }, 404)
   }
 
@@ -125,16 +152,22 @@ app.get('/links/:code/stats', async (c) => {
     return c.json({ error: 'Link not found' }, 404)
   }
 
-  return c.json({ url: result[0].url, clicks: result[0].clicks, createdAt: result[0].createdAt })
+  return c.json({
+    url: result[0].url, clicks: result[0].clicks,
+    createdAt: result[0].createdAt
+  })
 })
 
 app.delete('/links/:code', async (c) => {
-  const code = c.req.param('code')
-  if (!isValidCode(code)) {
+  const code = c.req.param('code').toLowerCase()
+  if (!isValidAlias(code)) {
     return c.json({ error: 'Link not found' }, 404)
   }
 
-  const deleted = await db.delete(links).where(eq(links.code, code)).returning({ id: links.id })
+  const deleted = await db
+    .delete(links)
+    .where(eq(links.code, code))
+    .returning({ id: links.id })
 
   if (deleted.length === 0) {
     return c.json({ error: 'Link not found' }, 404)

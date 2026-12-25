@@ -12,6 +12,6 @@ describe('randomString', () => {
     })
 
     test('uses only letters and digits', () => {
-        expect(randomString(200)).toMatch(/^[a-zA-Z0-9]+$/)
+        expect(randomString(200)).toMatch(/^[a-z0-9]+$/)
     })
 })

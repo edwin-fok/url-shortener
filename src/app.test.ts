@@ -20,8 +20,8 @@ function postLink(payload: unknown) {
 }
 
 // Creates a valid link and returns the parsed reply ({ code, shortUrl }).
-async function createLink(url: string) {
-    const res = await postLink({ url })
+async function createLink(url: string, alias?: string) {
+    const res = await postLink({ url, alias })
     expect(res.status).toBe(201)
     return res.json()
 }
@@ -33,8 +33,44 @@ beforeEach(async () => {
 describe('POST /links', () => {
     test('creates a link', async () => {
         const body = await createLink('https://example.com')
-        expect(body.code).toMatch(/^[a-zA-Z0-9]{7}$/)
+        expect(body.code).toMatch(/^[a-z0-9]{7}$/)
         expect(body.shortUrl.endsWith('/' + body.code)).toBe(true)
+    })
+
+    test('creates a link with a valid alias', async () => {
+        const body = await createLink('https://example.com', 'valid-alias-123')
+        expect(body.code).toMatch('valid-alias-123')
+        const res = await request('/valid-alias-123')
+        expect(res.status).toBe(302)
+        expect(res.headers.get('Location')).toBe('https://example.com')
+    })
+
+    test('creates link with uppercase alias', async () => {
+        const body = await createLink('https://example.com', 'MY-ALIAS')
+        expect(body.code).toMatch('my-alias')
+        const res = await request('/MY-ALIAS')
+        expect(res.status).toBe(302)
+        expect(res.headers.get('Location')).toBe('https://example.com')
+    })
+
+    test('taken alias correctly returns 409', async () => {
+        const body = await createLink('https://example.com', 'MY-ALIAS')
+        expect(body.code).toMatch('my-alias')
+        const res = await request('/MY-ALIAS')
+        expect(res.status).toBe(302)
+        expect(res.headers.get('Location')).toBe('https://example.com')
+        const secondCreation = await postLink({ url: 'https://example.com', alias: 'MY-ALIAS' })
+        expect(secondCreation.status).toBe(409)
+    })
+
+    test('30 character alias is accepted', async () => {
+        const body = await createLink('https://example.com', 'a'.repeat(30))
+        expect(body.code).toBe('a'.repeat(30))
+    })
+
+    test('3 character alias is accepted', async () => {
+        const body = await createLink('https://example.com', 'abc')
+        expect(body.code).toBe('abc')
     })
 
     test('invalid JSON', async () => {
@@ -66,6 +102,15 @@ describe('POST /links validation', () => {
         { name: 'ftp protocol', payload: { url: 'ftp://example.com' }, error: 'URL must be a valid http or https link' },
         { name: 'javascript protocol', payload: { url: 'javascript:alert(1)' }, error: 'URL must be a valid http or https link' },
         { name: 'url too long', payload: { url: 'https://example.com/' + 'a'.repeat(2049) }, error: 'URL must not exceed 2048 characters' },
+        { name: 'reserved alias', payload: { url: 'https://example.com', alias: 'links' }, error: 'Your chosen alias is reserved or invalid' },
+        { name: 'alias too short', payload: { url: 'https://example.com', alias: 'hi' }, error: 'Your chosen alias is reserved or invalid' },
+        { name: 'alias too long', payload: { url: 'https://example.com', alias: 'a'.repeat(31) }, error: 'Your chosen alias is reserved or invalid' },
+        { name: 'alias with underscore', payload: { url: 'https://example.com', alias: 'my_brand' }, error: 'Your chosen alias is reserved or invalid' },
+        { name: 'alias with leading hyphen', payload: { url: 'https://example.com', alias: '-brand' }, error: 'Your chosen alias is reserved or invalid' },
+        { name: 'alias with trailing hyphen', payload: { url: 'https://example.com', alias: 'brand-' }, error: 'Your chosen alias is reserved or invalid' },
+        { name: 'alias with spaces', payload: { url: 'https://example.com', alias: 'my brand' }, error: 'Your chosen alias is reserved or invalid' },
+        { name: 'alias is a number', payload: { url: 'https://example.com', alias: 123 }, error: 'A valid alias is required' },
+        { name: 'alias is null', payload: { url: 'https://example.com', alias: null }, error: 'A valid alias is required' },
     ])('rejects $name', async ({ payload, error }) => {
         const res = await postLink(payload)
         const body = await res.json()
