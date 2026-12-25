@@ -33,7 +33,7 @@ beforeEach(async () => {
 describe('POST /links', () => {
     test('creates a link', async () => {
         const body = await createLink('https://example.com')
-        expect(body.code).toMatch(/^[a-zA-Z0-9]{7}$/)
+        expect(body.code).toMatch(/^[a-z0-9]{7}$/)
         expect(body.shortUrl.endsWith('/' + body.code)).toBe(true)
     })
 

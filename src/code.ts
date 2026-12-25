@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 
-const ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 export const CODE_LENGTH = 7
 
